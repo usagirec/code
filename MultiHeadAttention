@@ -1,35 +1,31 @@
 import torch
 import torch.nn as nn
-import math
 
-class MultiHeadAttention(nn.Module):
-    def _init_(self,d_modle,n_head,mask,dropout):
-        super()._init_()
-        assert d_modle % n_head ==0
-        self.d_modle  = d_modle
-        self.n_head = n_head
-        self.d_k = d_modle // n_head
+class Mha(nn.Module):
+    def __init__(self,dn,dm):
+        super().__init__()
+        self.dn =dn
+        self.dm = dm
+        assert self.dm%self.dn==0
+        self.dk = self.dm//self.dn         #用/得到的是float，下面的view要接收int
+        self.wq = nn.Linear(dm,dm)
+        self.wk = nn.Linear(dm,dm)
+        self.wv = nn.Linear(dm,dm)
+        self.wo = nn.Linear(dm,dm)
 
-        self.w_q = nn.Linear(d_modle,d_modle)
-        self.w_k = nn.Linear(d_modle,d_modle)
-        self.w_v = nn.Linear(d_modle,d_modle)
-        self.dropout = nn.Dropout(dropout)
-        self.w_o = nn.Linear(d_modle,d_modle)
+    def forward(self,x):
+        batchsize,n,_ = x.shape
+        q = self.wq(x)
+        k = self.wk(x)
+        v = self.wv(x)
+        q = q.view(batchsize,n,self.dn,self.dk).transpose(1,2)
+        k = k.view(batchsize,n,self.dn,self.dk).transpose(1,2)
+        v = v.view(batchsize,n,self.dn,self.dk).transpose(1,2)
+        x_ = torch.softmax(q@v.transpose(-1,-2)/self.dk**0.5,dim=-1)@v
+        x_ = x_.transpose(-1,-2).contiguous().view(batchsize,n,dm)
+        return self.wo(x_)
 
-    def forward(self,x,mask = None):
-        batch_size,seq,_ = x.shape
-
-        q = self.w_q(x)
-        k = self.w_k(x)
-        v = self.w_v(x)
-
-        q = q.view(batch_size,seq,self.n_head,self.d_k).transpose(1,2)
-        k = k.view(batch_size,seq,self.n_head,self.d_k).transpose(1,2)
-        v = v.view(batch_size,seq,self.n_head,self.d_k).transpose(1,2)
-
-        stores = q @ k.transpose(-2,-1) / math.sqrt(self.d_k)
-        if mask is not None:
-            stores = stores.masked_fill(mask==0,-1e9)
-        output = torch.softmax(stores,dim=-1) @ v
-        output = output.transpose(1,2).contiguous().view(batch_size,seq,d_modle)  #view要求内存连续
-        return self.w_o(output)
+batchsize,n,dm,dn=2,10,512,8
+x = torch.randn(batchsize,n,dm)
+mha = Mha(dn,dm)
+print(mha(x).shape)
